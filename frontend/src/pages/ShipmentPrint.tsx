@@ -57,6 +57,8 @@ export default function ShipmentPrint() {
   const [showDialog, setShowDialog] = useState(false);
   // 'print' = 走瀏覽器列印（向量文字，最清晰）；'pdf' = 下載 PDF（288 DPI 點陣圖）
   const [action, setAction] = useState<'print' | 'pdf'>('print');
+  // 上下留白（px），由 computeVInset() 動態計算，讓上下留白對稱且不溢出
+  const [padV, setPadV] = useState(INSET_V_IN * 96);
 
   const { data: shipment, isLoading } = useQuery({
     queryKey: ['shipment', id],
@@ -114,10 +116,36 @@ export default function ShipmentPrint() {
             set('min-height', `${PAPER_H_IN}in`);
             set('max-height', `${PAPER_H_IN}in`);
             set('box-sizing', 'border-box');
-            set('padding', `${INSET_V_IN}in ${INSET_H_IN}in`);
+            set('padding', '0');
             set('margin', '0');
             set('border-radius', '0');
             set('box-shadow', 'none');
+            // ★ 上下留白對稱（動態計算，不會溢出）
+            //   做法：先量內容實際高度，再把剩餘空間平均分給上下 padding。
+            //   內容太高時上下各給最小值 INSET_V_IN，寧可讓瀏覽器縮放也不要被裁切。
+            const probe = el.cloneNode(true) as HTMLElement;
+            probe.style.setProperty('position', 'absolute', 'important');
+            probe.style.setProperty('visibility', 'hidden', 'important');
+            probe.style.setProperty('height', 'auto', 'important');
+            probe.style.setProperty('min-height', '0', 'important');
+            probe.style.setProperty('max-height', 'none', 'important');
+            probe.style.setProperty('padding', '0', 'important');
+            probe.style.setProperty('width', `${PAPER_W_IN}in`, 'important');
+            el.parentElement?.appendChild(probe);
+            const contentH = probe.getBoundingClientRect().height;
+            probe.remove();
+            const paperH = PAPER_H_IN * 96;
+            const minPad = INSET_V_IN * 96;
+            const free = paperH - contentH;
+            const padV = free > 0 ? Math.max(minPad, free / 2) : minPad;
+            set('padding', `${padV}px ${INSET_H_IN * 96}px`);
+            // 若內容仍然太高（padV 已是最小值），讓內容等比縮小而不是被裁切
+            if (contentH + padV * 2 > paperH) {
+              const scale = (paperH - minPad * 2) / contentH;
+              set('transform', `scale(${scale.toFixed(4)})`);
+              set('transform-origin', 'top left');
+              set('height', `${(contentH * scale)}px`, 'important');
+            }
           }
           doc.querySelectorAll('.no-print').forEach(n => n.remove());
         },
@@ -141,23 +169,49 @@ export default function ShipmentPrint() {
   };
 
   const handlePrint = () => {
-    const style = document.createElement('style');
-    style.id = 'print-orientation';
     // ★ 紙張尺寸必須跟驅動程式一致，否則瀏覽器會縮放整頁 → 文字糊掉
     //   8.5in × 5.5in 橫式（Letter 對半切）
-    style.innerHTML = `@page { size: ${PAPER_W_IN}in ${PAPER_H_IN}in landscape; margin: 0; }`;
-    document.head.appendChild(style);
-    window.print();
-    setTimeout(() => {
-      const existing = document.getElementById('print-orientation');
-      if (existing) existing.remove();
-    }, 500);
+    //
+    // ★ @page 尺寸放在 React 自己的 <style> 裡（一直存在），
+    //   上下 margin 用 state padV 動態帶入。
+    //   不要另外 append 一個 style element ——
+    //   append 的 element 位置在 head 較前面，會被 React 的規則
+    //   (!important) 蓋掉，結果上下 margin 不生效。
+    setTimeout(() => window.print(), 60);
+  };
+
+  /**
+   * 計算上下留白（px），讓上下對稱且不溢出。
+   * 內容高度 = 所有子元素（含 margin）的高度和。
+   * 紙高 528px，內容約 448px → 剩 80px 平均分配 → 上下各 40px。
+   */
+  const computeVInset = (): number => {
+    const el = paperRef.current;
+    if (!el) return INSET_V_IN * 96;
+    const paperH = PAPER_H_IN * 96;
+    const probe = el.cloneNode(true) as HTMLElement;
+    probe.style.setProperty('position', 'absolute', 'important');
+    probe.style.setProperty('visibility', 'hidden', 'important');
+    probe.style.setProperty('height', 'auto', 'important');
+    probe.style.setProperty('min-height', '0', 'important');
+    probe.style.setProperty('max-height', 'none', 'important');
+    probe.style.setProperty('padding', '0', 'important');
+    probe.style.setProperty('margin', '0', 'important');
+    probe.style.setProperty('width', `${PAPER_W_IN - INSET_H_IN * 2}in`, 'important');
+    el.parentElement?.appendChild(probe);
+    const contentH = probe.getBoundingClientRect().height;
+    probe.remove();
+    const minPad = INSET_V_IN * 96;
+    const free = paperH - contentH;
+    return free > 0 ? Math.max(minPad, free / 2) : minPad;
   };
 
   const runAction = (tax: boolean) => {
     setShowTax(tax);
     const act = action;
     setShowDialog(false);
+    // 先算好上下留白（需要在稅額列切換後的最終版面上量）
+    setPadV(computeVInset());
     // 等 React 重繪完成（稅額列會改變版面高度）再動作
     setTimeout(() => {
       if (act === 'pdf') handleDownloadPDF();
@@ -229,23 +283,50 @@ export default function ShipmentPrint() {
             margin: 0 !important;
             padding: 0 !important;
             width: 100% !important;
-            height: 100% !important;
+            height: auto !important;
             background: #fff !important;
-            overflow: hidden !important;
+            overflow: visible !important;
+          }
+          /* ★ 清掉所有祖先層的 Tailwind padding/margin。
+             否則 <main class="p-4 lg:p-6"> 的 24px + 外層 16px
+             會全部變成「上方空白」，把內容往下推 → 下方框線被切掉。 */
+          body > div,
+          body > div > div,
+          body > div > div > div,
+          body > div > div > div > main,
+          main > div {
+            margin: 0 !important;
+            padding: 0 !important;
+            width: auto !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            height: auto !important;
+            background: #fff !important;
+            overflow: visible !important;
+            /* ★ 外層是 flex + items-center，會把單據水平置中 → 左右留白不對稱。
+                 改成靠左上角，邊距完全由 .shipment-paper 的 margin 控制。 */
+            display: block !important;
+            justify-content: flex-start !important;
+            align-items: flex-start !important;
           }
           .no-print {
             display: none !important;
           }
           .shipment-paper {
-            /* ★ 寬度 = 紙寬 - 左右安全邊距，避開點陣機非可列印區
-                 8.5in 紙 → 內容寬 7.7in，左上角對齊，不要 margin auto */
+            /* ★ 列印路線：寬度 = 紙寬 - 左右安全邊距，避開點陣機非可列印區
+                 8.5in 紙 → 內容寬 7.7in，左上角對齊，不要 margin auto
+               ★ margin-bottom 一定要留！舊版寫 0 導致：
+                 內容 448px + 上邊距 28.8px = 477px，剩 51px 給下邊距
+                 若下邊距為 0 會讓下框線貼到紙緣甚至被裁切。
+               ★ 上下 margin 用動態計算值 padV → 上下留白對稱且不溢出。 */
             width: ${PAPER_W_IN - INSET_H_IN * 2}in !important;
             max-width: ${PAPER_W_IN - INSET_H_IN * 2}in !important;
             transform: scale(1) !important;
             transform-origin: top left !important;
             font-size: ${FS_BODY} !important;
             padding: 2pt !important;
-            margin: ${INSET_V_IN}in ${INSET_H_IN}in 0 ${INSET_H_IN}in !important;
+            margin: ${padV}px ${INSET_H_IN * 96}px ${padV}px ${INSET_H_IN * 96}px !important;
+            overflow: visible !important;
           }
           * {
             box-sizing: border-box !important;
