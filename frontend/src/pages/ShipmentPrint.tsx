@@ -8,12 +8,43 @@ import { zhTW } from 'date-fns/locale';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 
+/* ============================================================
+   紙張規格（點陣印表機 Epson LQ-310 專用）
+   ------------------------------------------------------------
+   「中一刀」= Letter 8.5" × 11" 對半切 → 寬 8.5" × 高 5.5"（橫式）
+   桌面的「嘉祐進銷存」出貨單列印也是用這個尺寸（QPainter 畫向量文字），
+   在 LQ-310 上實測正常，所以驅動程式的紙寬就是 8.5in。
+
+   ★ 若你的驅動程式設的是別的尺寸，只改下面這兩個數字即可，
+     全部版面（@page / 截圖 / PDF）都會跟著算。
+   ============================================================ */
+const PAPER_W_IN = 8.5;   // 紙寬（吋）
+const PAPER_H_IN = 5.5;   // 紙高（吋）
+const PAPER_W_PT = PAPER_W_IN * 72;   // 612 pt
+const PAPER_H_PT = PAPER_H_IN * 72;   // 396 pt
+
+/**
+ * 安全邊距（吋）。點陣印表機有「非可列印區」（約 0.17～0.25 吋），
+ * 內容太靠邊會被切掉。0.4 吋左右可留白，桌面的「嘉祐進銷存」用 0.5 吋。
+ */
+const INSET_H_IN = 0.4;
+const INSET_V_IN = 0.3;
+
+/**
+ * 影像解析度倍率。
+ * html2canvas 的 scale=1 只有 96 DPI，印到 LQ-310（180/360 DPI）會被放大 → 糊。
+ * LQ-310 圖形最高 360 DPI，取 scale=3 = 288 DPI（>=180 DPI 才不會糊）。
+ */
+const RENDER_SCALE = 3;
+
 export default function ShipmentPrint() {
   const { id } = useParams();
   const paperRef = useRef<HTMLDivElement>(null);
   const [downloading, setDownloading] = useState(false);
   const [showTax, setShowTax] = useState(true);
   const [showDialog, setShowDialog] = useState(false);
+  // 'print' = 走瀏覽器列印（向量文字，最清晰）；'pdf' = 下載 PDF（288 DPI 點陣圖）
+  const [action, setAction] = useState<'print' | 'pdf'>('print');
 
   const { data: shipment, isLoading } = useQuery({
     queryKey: ['shipment', id],
@@ -34,28 +65,61 @@ export default function ShipmentPrint() {
     if (!paperRef.current) return;
     setDownloading(true);
     try {
-      const PAPER_W_PX = Math.round(8.5 * 96);
-      const PAPER_H_PX = Math.round(5.5 * 96);
+      const PAPER_W_PX = Math.round(PAPER_W_IN * 96);   // 816
+      const PAPER_H_PX = Math.round(PAPER_H_IN * 96);   // 528
       const canvas = await html2canvas(paperRef.current, {
-        scale: 1,
+        // ★ scale 必須 >= 2，否則只有 96 DPI，點陣機放大後會糊掉
+        scale: RENDER_SCALE,
         useCORS: true,
         backgroundColor: '#ffffff',
         logging: false,
+        // ★ 截取範圍 = 整張紙（邏輯 px），html2canvas 會再乘 scale
+        //   816 × 528 × 3 = 2448 × 1584 = 288 DPI
         width: PAPER_W_PX,
         height: PAPER_H_PX,
+        windowWidth: PAPER_W_PX,
+        windowHeight: PAPER_H_PX,
+        // ★ 關鍵：在複製出來的 DOM 上，把紙張強制成「正好 8.5in × 5.5in」
+        //   這樣截出來的圖就是正確比例（2448×1584 = 288 DPI），
+        //   塞進 612×396pt 的 PDF 才不會變形、不會裁切。
+        onclone: (doc) => {
+          const el = doc.querySelector('.shipment-paper') as HTMLElement | null;
+          if (el) {
+            // ★ 截「整張紙」：外框 = 8.5in × 5.5in，安全邊距用 padding 內嵌。
+            //   這樣截出來的圖跟 PDF 頁面是 1:1，不會被拉伸、不會裁切，
+            //   而且內容自動避開點陣機的非可列印區。
+            //
+            //   ⚠ 必須用 setProperty(..., 'important')：
+            //   @media screen 裡有 .shipment-paper { width: 100% !important;
+            //     min-height: calc(100vh - 150px) !important; }
+            //   stylesheet 的 !important 會贏過 inline style（非 important），
+            //   導致截出來的寬度不是 8.5in。
+            const set = (k: string, v: string) => el.style.setProperty(k, v, 'important');
+            set('width', `${PAPER_W_IN}in`);
+            set('max-width', `${PAPER_W_IN}in`);
+            set('min-width', `${PAPER_W_IN}in`);
+            set('height', `${PAPER_H_IN}in`);
+            set('min-height', `${PAPER_H_IN}in`);
+            set('max-height', `${PAPER_H_IN}in`);
+            set('box-sizing', 'border-box');
+            set('padding', `${INSET_V_IN}in ${INSET_H_IN}in`);
+            set('margin', '0');
+            set('border-radius', '0');
+            set('box-shadow', 'none');
+          }
+          doc.querySelectorAll('.no-print').forEach(n => n.remove());
+        },
       });
-      const canvasRotated = document.createElement('canvas');
-      canvasRotated.width = canvas.height;
-      canvasRotated.height = canvas.width;
-      const ctx = canvasRotated.getContext('2d')!;
-      ctx.translate(0, canvas.width);
-      ctx.rotate(-Math.PI / 2);
-      ctx.drawImage(canvas, 0, 0);
-      const imgData = canvasRotated.toDataURL('image/png');
-      const pdfW = 612;
-      const pdfH = 396;
-      const pdf = new jsPDF({ orientation: 'landscape', unit: 'pt', format: [pdfW, pdfH] });
-      pdf.addImage(imgData, 'PNG', 0, 0, 528, 612);
+      const imgData = canvas.toDataURL('image/png');
+      // jsPDF 的 portrait 會把 format 寬高互換（已知 bug），
+      // 所以一律用 landscape + format:[寬,高]，MediaBox 才會是 612×396。
+      const pdf = new jsPDF({
+        orientation: 'landscape',
+        unit: 'pt',
+        format: [PAPER_W_PT, PAPER_H_PT],
+      });
+      // 圖片鋪滿整頁，不留白、不裁切、不變形
+      pdf.addImage(imgData, 'PNG', 0, 0, PAPER_W_PT, PAPER_H_PT);
       pdf.save('出貨單_' + (shipment?.shipment_number || id) + '.pdf');
     } catch (err) {
       console.error('PDF generation failed:', err);
@@ -67,13 +131,26 @@ export default function ShipmentPrint() {
   const handlePrint = () => {
     const style = document.createElement('style');
     style.id = 'print-orientation';
-    style.innerHTML = '@page { size: 9.5in 5.5in portrait; margin: 0; }';
+    // ★ 紙張尺寸必須跟驅動程式一致，否則瀏覽器會縮放整頁 → 文字糊掉
+    //   8.5in × 5.5in 橫式（Letter 對半切）
+    style.innerHTML = `@page { size: ${PAPER_W_IN}in ${PAPER_H_IN}in landscape; margin: 0; }`;
     document.head.appendChild(style);
     window.print();
     setTimeout(() => {
       const existing = document.getElementById('print-orientation');
       if (existing) existing.remove();
     }, 500);
+  };
+
+  const runAction = (tax: boolean) => {
+    setShowTax(tax);
+    const act = action;
+    setShowDialog(false);
+    // 等 React 重繪完成（稅額列會改變版面高度）再動作
+    setTimeout(() => {
+      if (act === 'pdf') handleDownloadPDF();
+      else handlePrint();
+    }, 250);
   };
 
   if (isLoading) {
@@ -111,7 +188,7 @@ export default function ShipmentPrint() {
     <>
       <style>{`
         @page {
-          size: 9.5in 5.5in portrait;
+          size: ${PAPER_W_IN}in ${PAPER_H_IN}in landscape;
           margin: 0;
         }
         
@@ -148,12 +225,15 @@ export default function ShipmentPrint() {
             display: none !important;
           }
           .shipment-paper {
-            width: 7.5in !important;
+            /* ★ 寬度 = 紙寬 - 左右安全邊距，避開點陣機非可列印區
+                 8.5in 紙 → 內容寬 7.7in，左上角對齊，不要 margin auto */
+            width: ${PAPER_W_IN - INSET_H_IN * 2}in !important;
+            max-width: ${PAPER_W_IN - INSET_H_IN * 2}in !important;
             transform: scale(1) !important;
-            transform-origin: center top !important;
+            transform-origin: top left !important;
             font-size: 9.5pt !important;
             padding: 2pt !important;
-            margin: 0 auto !important;
+            margin: ${INSET_V_IN}in ${INSET_H_IN}in 0 ${INSET_H_IN}in !important;
           }
           * {
             box-sizing: border-box !important;
@@ -168,11 +248,11 @@ export default function ShipmentPrint() {
           <Link to="/shipments" className="btn btn-secondary flex items-center gap-2">
             <ArrowLeft size={16} /> 返回列表
           </Link>
-          <button onClick={() => setShowDialog(true)} className="btn btn-primary flex items-center gap-2">
+          <button onClick={() => { setAction('print'); setShowDialog(true); }} className="btn btn-primary flex items-center gap-2">
             <Printer size={16} /> 列印
           </button>
-          <button onClick={() => setShowDialog(true)} className="btn btn-secondary flex items-center gap-2">
-            <Download size={16} /> 下載PDF
+          <button onClick={() => { setAction('pdf'); setShowDialog(true); }} className="btn btn-secondary flex items-center gap-2" disabled={downloading}>
+            <Download size={16} /> {downloading ? '產生中...' : '下載PDF'}
           </button>
         </div>
 
@@ -180,25 +260,19 @@ export default function ShipmentPrint() {
         {showDialog && (
           <div className="no-print" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <div className="bg-white rounded-lg p-6 shadow-xl max-w-sm w-full mx-4" style={{ position: 'relative', zIndex: 10000 }}>
-              <h3 className="text-lg font-bold mb-4">選擇下載選項</h3>
+              <h3 className="text-lg font-bold mb-4">
+                {action === 'pdf' ? '選擇下載選項' : '選擇列印選項'}
+              </h3>
               <p className="text-gray-600 mb-4">是否要包含稅額與總計？</p>
               <div className="flex gap-3">
                 <button
-                  onClick={() => {
-                    setShowTax(true);
-                    setShowDialog(false);
-                    setTimeout(() => handlePrint(), 100);
-                  }}
+                  onClick={() => runAction(true)}
                   className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
                 >
                   是（含稅額）
                 </button>
                 <button
-                  onClick={() => {
-                    setShowTax(false);
-                    setShowDialog(false);
-                    setTimeout(() => handlePrint(), 100);
-                  }}
+                  onClick={() => runAction(false)}
                   className="flex-1 px-4 py-2 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300"
                 >
                   否（不含金稅）
@@ -215,11 +289,14 @@ export default function ShipmentPrint() {
         )}
 
         <div ref={paperRef} className="shipment-paper" style={{
-          width: '8in',
+          width: `${PAPER_W_IN}in`,
           backgroundColor: '#fff',
           padding: '2pt',
           boxSizing: 'border-box',
-          fontFamily: '"新細明體", "Microsoft JhengHei", sans-serif',
+          // ★ 點陣印表機（LQ-310）的內建 ROM 字型是「細明體/MingLiU 點陣」，
+          //   用向量字型（如微軟正黑體）會被驅動程式轉成點陣 → 筆畫糊在一起。
+          //   這裡優先用 細明體 (MingLiU)，它有內建點陣版，最適合 LQ-310。
+          fontFamily: '"MingLiU", "細明體", "PMingLiU", "新細明體", "Microsoft JhengHei", sans-serif',
           fontSize: '9.5pt',
           fontWeight: 'bold',
           color: '#1a1a1a',
