@@ -37,6 +37,18 @@ const INSET_V_IN = 0.3;
  */
 const RENDER_SCALE = 3;
 
+/**
+ * 字級（pt）。
+ * ★ 點陣印表機（24 針）有「固定點陣字格」，字級越小筆畫擠越近。
+ *   10pt 以下時細明體的橫筆會互相沾到，看起來糊。
+ *   → 所以最小字級訂為 10pt（Epson 建議值）。
+ */
+const FS_BODY    = '10pt';    // 表格內文 / 客戶資料 / 注意事項
+const FS_SMALL   = '10pt';    // 簽收欄 / 表頭（仍用 10pt，不用 9pt）
+const FS_TITLE   = '14.7pt';  // 「出 貨 單」標題
+const FS_COMPANY = '11.5pt';  // 公司名稱
+const FS_ADDR    = '10pt';    // 地址 / 電話 / 貨單號碼
+
 export default function ShipmentPrint() {
   const { id } = useParams();
   const paperRef = useRef<HTMLDivElement>(null);
@@ -231,7 +243,7 @@ export default function ShipmentPrint() {
             max-width: ${PAPER_W_IN - INSET_H_IN * 2}in !important;
             transform: scale(1) !important;
             transform-origin: top left !important;
-            font-size: 9.5pt !important;
+            font-size: ${FS_BODY} !important;
             padding: 2pt !important;
             margin: ${INSET_V_IN}in ${INSET_H_IN}in 0 ${INSET_H_IN}in !important;
           }
@@ -297,7 +309,7 @@ export default function ShipmentPrint() {
           //   用向量字型（如微軟正黑體）會被驅動程式轉成點陣 → 筆畫糊在一起。
           //   這裡優先用 細明體 (MingLiU)，它有內建點陣版，最適合 LQ-310。
           fontFamily: '"MingLiU", "細明體", "PMingLiU", "新細明體", "Microsoft JhengHei", sans-serif',
-          fontSize: '9.5pt',
+          fontSize: FS_BODY,
           fontWeight: 'bold',
           color: '#1a1a1a',
           lineHeight: 1.3,
@@ -305,19 +317,19 @@ export default function ShipmentPrint() {
           {/* 公司抬頭列 */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '3pt' }}>
             <div>
-              <div style={{ fontSize: '11.5pt', fontWeight: 'bold', color: '#1a1a1a' }}>嘉祐資訊企業有限公司</div>
-              <div style={{ fontSize: '10pt', fontWeight: 'bold', color: '#444', lineHeight: 1.2 }}>台中市豐原區中正路 737 巷 23 弄 2 號</div>
+              <div style={{ fontSize: FS_COMPANY, fontWeight: 'bold', color: '#1a1a1a' }}>嘉祐資訊企業有限公司</div>
+              <div style={{ fontSize: FS_ADDR, fontWeight: 'bold', color: '#444', lineHeight: 1.2 }}>台中市豐原區中正路 737 巷 23 弄 2 號</div>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2pt', fontSize: '10pt', fontWeight: 'bold' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2pt', fontSize: FS_ADDR, fontWeight: 'bold' }}>
               <div>電話：04-25279968 傳真：04-25279997</div>
-              <div style={{ background: '#e0e0e0', color: '#1a1a1a', padding: '2pt 4pt', fontSize: '10pt', fontWeight: 'bold' }}>
+              <div style={{ background: '#e0e0e0', color: '#1a1a1a', padding: '2pt 4pt', fontSize: FS_ADDR, fontWeight: 'bold' }}>
                 貨單號碼：{shipment.shipment_number}
               </div>
             </div>
           </div>
 
           {/* 頁面大標題 */}
-          <div style={{ textAlign: 'center', fontSize: '14.7pt', fontWeight: 'bold', letterSpacing: '4pt', border: '1.5px solid #1a1a1a', padding: '3pt 0', marginBottom: '3pt' }}>
+          <div style={{ textAlign: 'center', fontSize: FS_TITLE, fontWeight: 'bold', letterSpacing: '4pt', border: '1.5px solid #1a1a1a', padding: '3pt 0', marginBottom: '3pt' }}>
             出 貨 單
           </div>
 
@@ -347,7 +359,7 @@ export default function ShipmentPrint() {
 
           {/* 商品明細 */}
           <div style={{ marginBottom: '3pt' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '9.5pt' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: FS_BODY }}>
               <thead>
                 <tr>
                   <th style={{ ...th, width: '45%' }}>項目名稱</th>
@@ -414,8 +426,8 @@ export default function ShipmentPrint() {
           </div>
 
           {/* 注意事項 */}
-          <div style={{ border, padding: '3pt', marginBottom: '3pt', fontSize: '9pt', lineHeight: 1.3 }}>
-            <div style={{ fontWeight: 'bold', marginBottom: '1pt', fontSize: '10pt' }}>注意事項：</div>
+          <div style={{ border, padding: '3pt', marginBottom: '3pt', fontSize: FS_BODY, lineHeight: 1.3 }}>
+            <div style={{ fontWeight: 'bold', marginBottom: '1pt', fontSize: FS_BODY }}>注意事項：</div>
             <div>1. 請注意客戶送修電腦其內裝所有軟體，有關版權問題一律與本公司無關，特此聲明！</div>
             <div>2. 如有需要安裝新軟體，請客戶自備版權軟體，或由本公司代購。</div>
             <div>3. 客戶取回之產品，三日內同問題應立即告知，逾期無效；不同原因之問題視為計費維修。</div>
@@ -426,14 +438,14 @@ export default function ShipmentPrint() {
           {/* 簽收欄 */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', border }}>
             <div style={{ padding: '3pt', display: 'flex', alignItems: 'flex-start', borderRight: '1px solid #1a1a1a', minHeight: '25pt' }}>
-              <div style={{ fontWeight: 'bold', fontSize: '9pt', letterSpacing: '1pt' }}>工程師</div>
+              <div style={{ fontWeight: 'bold', fontSize: FS_SMALL, letterSpacing: '1pt' }}>工程師</div>
             </div>
             <div style={{ padding: '3pt', display: 'flex', alignItems: 'flex-start', borderRight: '1px solid #1a1a1a', minHeight: '25pt' }}>
-              <div style={{ fontWeight: 'bold', fontSize: '9pt', letterSpacing: '1pt' }}>客戶簽名</div>
+              <div style={{ fontWeight: 'bold', fontSize: FS_SMALL, letterSpacing: '1pt' }}>客戶簽名</div>
             </div>
             <div style={{ padding: '3pt', display: 'flex', alignItems: 'flex-start', flex: 1, minHeight: '25pt' }}>
-              <div style={{ fontWeight: 'bold', fontSize: '9pt', letterSpacing: '1pt' }}>日 期：</div>
-              <div style={{ fontSize: '9pt', fontWeight: 'bold' }}>{shipment.shipment_date ? formatRocDate(shipment.shipment_date) : ''}</div>
+              <div style={{ fontWeight: 'bold', fontSize: FS_SMALL, letterSpacing: '1pt' }}>日 期：</div>
+              <div style={{ fontSize: FS_SMALL, fontWeight: 'bold' }}>{shipment.shipment_date ? formatRocDate(shipment.shipment_date) : ''}</div>
             </div>
           </div>
         </div>
@@ -447,7 +459,7 @@ const th: React.CSSProperties = {
   color: '#1a1a1a',
   padding: '2pt 3pt',
   textAlign: 'left',
-  fontSize: '9.5pt',
+  fontSize: FS_BODY,
   letterSpacing: '0.5px',
   border: '1px solid #1a1a1a',
   fontWeight: 'bold',
