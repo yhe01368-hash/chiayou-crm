@@ -18,11 +18,6 @@
 -- 樹狀結構：parent_id IS NULL → 主項目；parent_id NOT NULL → 子項目
 -- inventory.category_id 是選填的，既有資料不受影響（category 欄位保留）
 -- ===============================================
--- ===============================================
--- 3b. 商品分類表（主項目 / 子項目）— 2026-12-03 新增
--- 樹狀結構：parent_id IS NULL → 主項目；parent_id NOT NULL → 子項目
--- inventory.category_id 是選填的，既有資料不受影響（category 欄位保留）
--- ===============================================
 CREATE TABLE IF NOT EXISTS product_categories (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     name VARCHAR(100) NOT NULL,
@@ -58,6 +53,7 @@ BEGIN
 END $$;
 
 CREATE INDEX IF NOT EXISTS idx_inventory_category_id ON inventory(category_id);
+
 -- ========================= 步驟 B：建立分類 =========================
 
 -- ---------- 主項目 ----------
