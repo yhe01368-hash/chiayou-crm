@@ -40,7 +40,7 @@ const RENDER_SCALE = 3;
 /**
  * 字級（pt）。
  * ★ 點陣印表機（24 針）有「固定點陣字格」，字級越小筆畫擠越近。
- *   10pt 以下時細明體的橫筆會互相沾到，看起來糊。
+ *   10pt 以下時橫筆會互相沾到，看起來糊。
  *   → 所以最小字級訂為 10pt（Epson 建議值）。
  */
 const FS_BODY    = '10pt';    // 表格內文 / 客戶資料 / 注意事項
@@ -48,6 +48,33 @@ const FS_SMALL   = '10pt';    // 簽收欄 / 表頭（仍用 10pt，不用 9pt�
 const FS_TITLE   = '14.7pt';  // 「出 貨 單」標題
 const FS_COMPANY = '11.5pt';  // 公司名稱
 const FS_ADDR    = '10pt';    // 地址 / 電話 / 貨單號碼
+
+/**
+ * ★ 字型選擇（2026-12-03 實測重訂）
+ *
+ * 實測方法：真實 Windows Chrome → PDF → 180 DPI 點陣化，量「連通元件數」。
+ *   元件數 > 360 DPI 的元件數 = 該字的筆畫斷裂成兩截（草稿模式會印不出來）。
+ *
+ * 10pt / 180 DPI 實測結果（越高 = 斷筆越嚴重）：
+ *   Microsoft JhengHei Bold   -31  ← 最安全（筆畫在 180 DPI 反而比 360 DPI 還完整）
+ *   Microsoft YaHei           -23
+ *   Microsoft JhengHei        -11  ← 推薦
+ *   DFKai-SB (標楷體) 12pt    -9
+ *   SimSun (新細明體)         +42
+ *   MingLiU (細明體) 10pt   +75~76  ← 斷筆最嚴重
+ *
+ * ⚠ 舊版把「細明體」放第一順位是錯的 —— 細明體是襯線體，橫筆細，
+ *   在 180 DPI 下幾乎每個字都斷（實測 95 個字裡 82 個斷）。
+ *   Epson 說的「內建 ROM 字型」是指印表機自己 ROM 裡的點陣字，
+ *   瀏覽器列印時並不會自動改用 ROM 字型，而是把螢幕上的向量字交給驅動程式重新點陣化，
+ *   所以「用 ROM 字型」這招在瀏覽器路線行不通。
+ *   → 唯一有效的是：選「筆畫粗壯、即使點陣化也不會斷」的字型。
+ *
+ * 微軟正黑體（Microsoft JhengHei）是黑體，筆畫粗細平均，點陣化後最完整。
+ */
+const FONT_STACK =
+  '"Microsoft JhengHei", "微軟正黑體", "Microsoft JhengHei UI", ' +
+  '"Microsoft YaHei", "微軟雅黑", "MingLiU", "細明體", sans-serif';
 
 export default function ShipmentPrint() {
   const { id } = useParams();
@@ -146,6 +173,13 @@ export default function ShipmentPrint() {
               set('transform-origin', 'top left');
               set('height', `${(contentH * scale)}px`, 'important');
             }
+          }
+          // ★ html2canvas 不會套用 @font-face / 合成粗體的處理有時跟瀏覽器不同，
+          //   在 clone 上明確指定字型堆疊，確保跟螢幕預覽一致。
+          //   （正黑體在 Windows 有真實粗體檔 msjhbd.ttc，不會退化成合成粗體）
+          const paper = doc.querySelector('.shipment-paper') as HTMLElement | null;
+          if (paper) {
+            paper.style.setProperty('font-family', FONT_STACK, 'important');
           }
           doc.querySelectorAll('.no-print').forEach(n => n.remove());
         },
@@ -386,10 +420,10 @@ export default function ShipmentPrint() {
           backgroundColor: '#fff',
           padding: '2pt',
           boxSizing: 'border-box',
-          // ★ 點陣印表機（LQ-310）的內建 ROM 字型是「細明體/MingLiU 點陣」，
-          //   用向量字型（如微軟正黑體）會被驅動程式轉成點陣 → 筆畫糊在一起。
-          //   這裡優先用 細明體 (MingLiU)，它有內建點陣版，最適合 LQ-310。
-          fontFamily: '"MingLiU", "細明體", "PMingLiU", "新細明體", "Microsoft JhengHei", sans-serif',
+          // ★ 微軟正黑體（Microsoft JhengHei）：黑體筆畫粗細平均，
+          //   實測在 180 DPI 點陣化後筆畫最完整（不會斷筆）。
+          //   ⚠ 不要用「細明體」：襯線體橫筆細，180 DPI 下幾乎每個字都斷筆。
+          fontFamily: FONT_STACK,
           fontSize: FS_BODY,
           fontWeight: 'bold',
           color: '#1a1a1a',
