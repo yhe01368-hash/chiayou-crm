@@ -47,6 +47,14 @@ export interface InventoryItem {
   note?: string;
   created_at: string;
   updated_at: string;
+  /** 對應 product_categories.id（可為 null = 未分類） */
+  category_id?: string | null;
+  /** 主項目名稱 */
+  category_main?: string | null;
+  /** 子項目名稱 */
+  category_sub?: string | null;
+  /** 顯示用：「主項目 / 子項目」 */
+  category_label?: string;
   is_low_stock?: boolean;
 }
 
@@ -154,6 +162,34 @@ export interface InventoryFormData {
   supplier?: string;
   min_stock: number;
   note?: string;
+  /** 對應 product_categories.id */
+  category_id?: string | null;
+}
+
+/** 商品分類（主項目 / 子項目） */
+export interface ProductCategory {
+  id: string;
+  name: string;
+  parent_id?: string | null;
+  sort_order: number;
+  is_main?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+/** 分類樹節點 */
+export interface ProductCategoryNode {
+  id: string;
+  name: string;
+  sort_order: number;
+  is_main: boolean;
+  children: {
+    id: string;
+    name: string;
+    parent_id: string;
+    sort_order: number;
+    is_main: boolean;
+  }[];
 }
 
 export interface ShipmentFormData {

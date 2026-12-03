@@ -63,6 +63,47 @@ CREATE TABLE IF NOT EXISTS inventory (
 );
 
 -- ===============================================
+-- 3b. 商品分類表（主項目 / 子項目）— 2026-12-03 新增
+-- 樹狀結構：parent_id IS NULL → 主項目；parent_id NOT NULL → 子項目
+-- inventory.category_id 是選填的，既有資料不受影響（category 欄位保留）
+-- ===============================================
+CREATE TABLE IF NOT EXISTS product_categories (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(100) NOT NULL,
+    parent_id UUID REFERENCES product_categories(id) ON DELETE CASCADE,
+    sort_order INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT NOW(),
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+
+-- 同一個父層級下不允許同名
+CREATE UNIQUE INDEX IF NOT EXISTS idx_product_categories_parent_name
+    ON product_categories(COALESCE(parent_id, '00000000-0000-0000-0000-000000000000'::uuid), name);
+
+CREATE INDEX IF NOT EXISTS idx_product_categories_parent ON product_categories(parent_id);
+
+DROP TRIGGER IF EXISTS product_categories_updated_at ON product_categories;
+CREATE TRIGGER product_categories_updated_at BEFORE UPDATE ON product_categories
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+
+-- inventory 加 category_id 外鍵（ON DELETE SET NULL：刪分類不會讓商品變孤兒）
+ALTER TABLE inventory ADD COLUMN IF NOT EXISTS category_id UUID;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'inventory_category_id_fkey'
+          AND conrelid = 'inventory'::regclass
+    ) THEN
+        ALTER TABLE inventory
+            ADD CONSTRAINT inventory_category_id_fkey
+            FOREIGN KEY (category_id) REFERENCES product_categories(id) ON DELETE SET NULL;
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_inventory_category_id ON inventory(category_id);
+
+-- ===============================================
 -- 4. 出貨單資料表
 -- ===============================================
 CREATE TABLE IF NOT EXISTS shipments (

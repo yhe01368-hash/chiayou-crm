@@ -7,9 +7,9 @@ import StarterKit from '@tiptap/starter-kit';
 import { inventoryApi } from '../services/api';
 import type { InventoryFormData } from '../types';
 import { extractErrorMessage } from '../utils/errorMessage';
+import CategorySelect from '../components/CategorySelect';
 import { ArrowLeft, Bold, Italic, Underline as UnderlineIcon, Strikethrough, List, ListOrdered, Link as LinkIcon, AlertCircle } from 'lucide-react';
 
-const categories = ['CPU', '硬碟', '記憶體', '顯示卡', '主機板', '電源供應器', '機殼', '其他'];
 const units = ['個', '片', '條', '顆', '台', '盒'];
 
 export default function InventoryForm() {
@@ -22,6 +22,7 @@ export default function InventoryForm() {
     product_code: '',
     product_name: '',
     category: '其他',
+    category_id: null,
     quantity: 0,
     unit: '個',
     cost_price: undefined,
@@ -30,6 +31,13 @@ export default function InventoryForm() {
     min_stock: 5,
     note: '',
   });
+
+  // 分類選擇（主項目 / 子項目）。category_id 存進 inventory.category_id，
+  // category 舊欄位（NOT NULL）同步寫入子項目名稱（沒選就沿用主項目或「其他」），
+  // 這樣既有篩選與舊資料仍然相容。
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [mainName, setMainName] = useState<string | null>(null);
+  const [subName, setSubName] = useState<string | null>(null);
 
   // 追蹤是否已初始化
   const editorInitializedRef = useRef(false);
@@ -67,6 +75,7 @@ export default function InventoryForm() {
         product_code: editData.product_code,
         product_name: editData.product_name,
         category: editData.category,
+        category_id: editData.category_id ?? null,
         quantity: editData.quantity,
         unit: editData.unit,
         cost_price: editData.cost_price,
@@ -75,6 +84,9 @@ export default function InventoryForm() {
         min_stock: editData.min_stock,
         note: editData.note || '',
       });
+      setCategoryId(editData.category_id ?? null);
+      setMainName(editData.category_main ?? null);
+      setSubName(editData.category_sub ?? null);
       if (editor && editData.note) {
         editor.commands.setContent(editData.note);
       }
@@ -97,7 +109,10 @@ export default function InventoryForm() {
     e.preventDefault();
     setErrorMsg('');
     const noteText = editor?.getHTML() || form.note || '';
-    const formData = { ...form, note: noteText };
+    // category 舊欄位是 NOT NULL，同步寫入：
+    //   有子項目 → 子項目名稱；只有主項目 → 主項目名稱；都沒選 → '其他'
+    const legacyCategory = subName || mainName || '其他';
+    const formData = { ...form, note: noteText, category: legacyCategory, category_id: categoryId };
     mutation.mutate(formData);
   };
 
@@ -153,14 +168,15 @@ export default function InventoryForm() {
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">類別 *</label>
-            <select
-              className="input"
-              value={form.category}
-              onChange={(e) => setForm({...form, category: e.target.value})}
-            >
-              {categories.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
+            <label className="block text-sm font-medium text-gray-700 mb-1">主項目 / 子項目</label>
+            <CategorySelect
+              value={categoryId}
+              onChange={(cid, main, sub) => {
+                setCategoryId(cid);
+                setMainName(main);
+                setSubName(sub);
+              }}
+            />
           </div>
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">單位</label>

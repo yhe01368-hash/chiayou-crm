@@ -1,30 +1,39 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
-import { inventoryApi } from '../services/api';
-import type { InventoryItem } from '../types';
-import { Plus, Search, Edit2, Trash2, ArrowUp, ArrowDown, AlertTriangle } from 'lucide-react';
-
-const categories = ['全部', 'CPU', '硬碟', '記憶體', '顯示卡', '主機板', '電源供應器', '機殼', '其他'];
+import { inventoryApi, productCategoryApi } from '../services/api';
+import type { InventoryItem, ProductCategoryNode } from '../types';
+import { Plus, Search, Edit2, Trash2, ArrowUp, ArrowDown, AlertTriangle, FolderTree } from 'lucide-react';
 
 export default function InventoryList() {
   const [searchParams] = useSearchParams();
-  const [category, setCategory] = useState(searchParams.get('low_stock') === 'true' ? '' : '全部');
   const [search, setSearch] = useState('');
   const [showLowStock, setShowLowStock] = useState(searchParams.get('low_stock') === 'true');
   const queryClient = useQueryClient();
 
+  // 分類篩選：主項目 → 子項目（兩層）
+  const [mainCat, setMainCat] = useState('');
+  const [subCat, setSubCat] = useState('');
+
+  const { data: tree = [] } = useQuery({
+    queryKey: ['product-categories', 'tree'],
+    queryFn: () => productCategoryApi.getTree().then(res => res.data as ProductCategoryNode[]),
+  });
+
+  // 實際送給後端的篩選：優先子項目，否則主項目
+  const categoryIdFilter = subCat || mainCat || undefined;
+
   const { data: items = [], isLoading } = useQuery({
-    queryKey: ['inventory', category, search, showLowStock],
-    queryFn: () => inventoryApi.getAll({ 
-      category: category !== '全部' ? category : undefined,
+    queryKey: ['inventory', categoryIdFilter, search, showLowStock],
+    queryFn: () => inventoryApi.getAll({
+      category_id: categoryIdFilter,
       search: search || undefined,
       low_stock: showLowStock || undefined,
     }).then(res => res.data),
   });
 
   const adjustMutation = useMutation({
-    mutationFn: ({ id, quantity }: { id: string; quantity: number }) => 
+    mutationFn: ({ id, quantity }: { id: string; quantity: number }) =>
       inventoryApi.adjustStock(id, quantity),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['inventory'] }),
   });
@@ -34,13 +43,20 @@ export default function InventoryList() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['inventory'] }),
   });
 
+  const selectedMain = tree.find(m => m.id === mainCat);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <h1 className="text-2xl font-bold text-gray-900">庫存管理</h1>
-        <Link to="/inventory/new" className="btn btn-primary flex items-center gap-2">
-          <Plus size={20} /> 新增商品
-        </Link>
+        <div className="flex gap-2">
+          <Link to="/product-categories" className="btn btn-secondary flex items-center gap-2">
+            <FolderTree size={16} /> 商品分類
+          </Link>
+          <Link to="/inventory/new" className="btn btn-primary flex items-center gap-2">
+            <Plus size={20} /> 新增商品
+          </Link>
+        </div>
       </div>
 
       {/* Filters */}
@@ -67,21 +83,72 @@ export default function InventoryList() {
         </div>
       </div>
 
-      {/* Category filter */}
-      <div className="flex flex-wrap gap-2">
-        {categories.map((cat) => (
+      {/* Category filter — 兩層 */}
+      <div className="card p-4 space-y-3">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium text-gray-700">分類</span>
+          {(mainCat || subCat) && (
+            <button
+              onClick={() => { setMainCat(''); setSubCat(''); }}
+              className="text-xs text-blue-600 hover:text-blue-700"
+            >
+              清除篩選
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
           <button
-            key={cat}
-            onClick={() => setCategory(cat)}
+            onClick={() => { setMainCat(''); setSubCat(''); }}
             className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
-              category === cat
-                ? 'bg-primary-600 text-white'
-                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              mainCat === '' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
           >
-            {cat}
+            全部
           </button>
-        ))}
+          {tree.map((m) => (
+            <button
+              key={m.id}
+              onClick={() => { setMainCat(m.id); setSubCat(''); }}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                mainCat === m.id && !subCat
+                  ? 'bg-primary-600 text-white'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              {m.name}
+              {m.children.length > 0 && (
+                <span className="ml-1 text-xs opacity-70">({m.children.length})</span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {/* 子項目：只有選了主項目才顯示 */}
+        {selectedMain && selectedMain.children.length > 0 && (
+          <div className="flex flex-wrap gap-2 pl-4 border-l-2 border-gray-200">
+            <button
+              onClick={() => setSubCat('')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                subCat === '' ? 'bg-primary-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              全部
+            </button>
+            {selectedMain.children.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => setSubCat(c.id)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                  subCat === c.id
+                    ? 'bg-primary-500 text-white'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                }`}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Inventory list */}
@@ -98,7 +165,7 @@ export default function InventoryList() {
               <tr className="text-left text-sm text-gray-500 border-b">
                 <th className="pb-3 font-medium">商品編號</th>
                 <th className="pb-3 font-medium">商品名稱</th>
-                <th className="pb-3 font-medium">類別</th>
+                <th className="pb-3 font-medium">分類</th>
                 <th className="pb-3 font-medium text-right">庫存</th>
                 <th className="pb-3 font-medium text-right">成本</th>
                 <th className="pb-3 font-medium text-right">售價</th>
@@ -115,7 +182,18 @@ export default function InventoryList() {
                       {item.product_name}
                     </div>
                   </td>
-                  <td className="py-3 text-gray-500">{item.category}</td>
+                  <td className="py-3 text-gray-500">
+                    {item.category_main ? (
+                      <span>
+                        <span className="text-gray-700">{item.category_main}</span>
+                        {item.category_sub && (
+                          <span className="text-gray-400"> / {item.category_sub}</span>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="text-gray-400">{item.category}</span>
+                    )}
+                  </td>
                   <td className="py-3 text-right">
                     <span className={item.is_low_stock ? 'text-red-600 font-medium' : ''}>
                       {item.quantity} {item.unit}

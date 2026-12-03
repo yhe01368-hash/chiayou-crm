@@ -1,7 +1,7 @@
 import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
-import { 
+import {
   LayoutDashboard, Users, Wrench, Package, Truck, BookOpen,
-  NotebookPen, Menu, X, LogOut
+  NotebookPen, Menu, X, LogOut, FolderTree
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { authApi } from '../services/api';
@@ -23,6 +23,7 @@ const navItems: NavItem[] = [
   { path: '/repairs', label: '維修管理', icon: Wrench },
   { path: '/repair-logs', label: '維修日誌', icon: NotebookPen },
   { path: '/inventory', label: '庫存管理', icon: Package },
+  { path: '/product-categories', label: '商品分類', icon: FolderTree },
   { path: '/shipments', label: '出貨單', icon: Truck },
   { path: '/knowledge', label: '維修知識庫', icon: BookOpen },
   { path: '/users', label: '使用者管理', icon: Users, adminOnly: true },

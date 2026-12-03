@@ -116,6 +116,29 @@ class RepairResponse(RepairBase):
 class RepairStatusUpdate(BaseModel):
     status: RepairStatusEnum
 
+# ===== Product Categories（主項目 / 子項目）=====
+class ProductCategoryBase(BaseModel):
+    name: str
+    parent_id: Optional[UUID] = None
+    sort_order: int = 0
+
+class ProductCategoryCreate(ProductCategoryBase):
+    pass
+
+class ProductCategoryUpdate(BaseModel):
+    name: Optional[str] = None
+    parent_id: Optional[UUID] = None
+    sort_order: Optional[int] = None
+
+class ProductCategoryResponse(ProductCategoryBase):
+    id: UUID
+    is_main: bool = False
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
 # ===== Inventory =====
 class InventoryBase(BaseModel):
     product_code: str
@@ -128,6 +151,8 @@ class InventoryBase(BaseModel):
     supplier: Optional[str] = None
     min_stock: int = 5
     note: Optional[str] = None
+    # 新增：對應 product_categories.id（可為 None = 未分類）
+    category_id: Optional[UUID] = None
 
 class InventoryCreate(InventoryBase):
     pass
@@ -143,12 +168,17 @@ class InventoryUpdate(BaseModel):
     supplier: Optional[str] = None
     min_stock: Optional[int] = None
     note: Optional[str] = None
+    category_id: Optional[UUID] = None
 
 class InventoryResponse(InventoryBase):
     id: UUID
     created_at: datetime
     updated_at: datetime
     is_low_stock: bool = False
+    # 分類名稱（由後端從 category_id 對照出來）
+    category_main: Optional[str] = None
+    category_sub: Optional[str] = None
+    category_label: str = ""
 
     class Config:
         from_attributes = True

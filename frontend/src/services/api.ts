@@ -98,7 +98,7 @@ export const repairApi = {
 
 // ── 庫存 API ────────────────────────────────────────────────────────────────
 export const inventoryApi = {
-  getAll: (params?: { category?: string; search?: string; low_stock?: boolean; limit?: number }) =>
+  getAll: (params?: { category?: string; category_id?: string; search?: string; low_stock?: boolean; limit?: number }) =>
     api.get('/inventory', { params }),
   getById: (id: string) =>
     api.get(`/inventory/${id}`),
@@ -110,6 +110,20 @@ export const inventoryApi = {
     api.patch(`/inventory/${id}/stock`, { quantity }),
   delete: (id: string) =>
     api.delete(`/inventory/${id}`),
+};
+
+// ── 商品分類 API（主項目 / 子項目）──────────────────────────────────────────
+export const productCategoryApi = {
+  getAll: (params?: { main_only?: boolean }) =>
+    api.get('/product-categories', { params }),
+  getTree: () =>
+    api.get('/product-categories/tree'),
+  create: (data: { name: string; parent_id?: string | null; sort_order?: number }) =>
+    api.post('/product-categories', data),
+  update: (id: string, data: { name?: string; parent_id?: string | null; sort_order?: number }) =>
+    api.put(`/product-categories/${id}`, data),
+  delete: (id: string) =>
+    api.delete(`/product-categories/${id}`),
 };
 
 // ── 出貨單 API ──────────────────────────────────────────────────────────────

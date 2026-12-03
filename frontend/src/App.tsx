@@ -14,6 +14,7 @@ import RepairLogList from './pages/RepairLogList';
 import RepairLogForm from './pages/RepairLogForm';
 import InventoryList from './pages/InventoryList';
 import InventoryForm from './pages/InventoryForm';
+import ProductCategoryList from './pages/ProductCategoryList';
 import ShipmentList from './pages/ShipmentList';
 import ShipmentForm from './pages/ShipmentForm';
 import ShipmentDetail from './pages/ShipmentDetail';
@@ -72,6 +73,9 @@ export default function App() {
             <Route path="inventory" element={<InventoryList />} />
             <Route path="inventory/new" element={<InventoryForm />} />
             <Route path="inventory/:id/edit" element={<InventoryForm />} />
+
+            {/* 商品分類（主項目 / 子項目）*/}
+            <Route path="product-categories" element={<ProductCategoryList />} />
 
             {/* 出貨單 */}
             <Route path="shipments" element={<ShipmentList />} />

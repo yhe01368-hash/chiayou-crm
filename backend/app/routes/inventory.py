@@ -15,9 +15,67 @@ def _enrich(row: dict) -> dict:
     return row
 
 
+def _attach_category_names(rows: list[dict]) -> list[dict]:
+    """
+    把 category_id 對應到「主項目 / 子項目」名稱，附在每筆商品上。
+    一次撈全部分類再在 Python 端對應（避免 N+1 query）。
+    """
+    ids = {str(r.get("category_id")) for r in rows if r.get("category_id")}
+    if not ids:
+        for r in rows:
+            r["category_main"] = None
+            r["category_sub"] = None
+            r["category_label"] = r.get("category") or ""
+        return rows
+
+    sb = get_client()
+    try:
+        cats = sb.select("product_categories", select="*")
+    except Exception:
+        cats = []
+
+    by_id = {str(c["id"]): c for c in (cats or [])}
+    # 收集所有父層 id（要再撈一次父層的名稱）
+    parent_ids = {str(c.get("parent_id")) for c in by_id.values() if c.get("parent_id")}
+    missing = parent_ids - set(by_id.keys())
+    if missing:
+        try:
+            parents = sb.select(
+                "product_categories", select="*", filters={"id": list(missing)}
+            )
+            for p in (parents or []):
+                by_id[str(p["id"])] = p
+        except Exception:
+            pass
+
+    for r in rows:
+        cid = r.get("category_id")
+        r["category_main"] = None
+        r["category_sub"] = None
+        r["category_label"] = r.get("category") or ""
+        if not cid:
+            continue
+        c = by_id.get(str(cid))
+        if not c:
+            continue
+        r["category_sub"] = c.get("name")
+        pid = c.get("parent_id")
+        if pid:
+            parent = by_id.get(str(pid))
+            r["category_main"] = parent.get("name") if parent else None
+            if parent:
+                r["category_label"] = f"{parent['name']} / {c['name']}"
+        else:
+            # 本身是主項目（沒有子項目）
+            r["category_main"] = c.get("name")
+            r["category_label"] = c.get("name")
+    return rows
+
+
 @router.get("", response_model=List[InventoryResponse])
 def get_inventory(
     category: Optional[str] = Query(None),
+    category_id: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
     low_stock: bool = Query(False),
     skip: int = Query(0, ge=0),
@@ -30,7 +88,7 @@ def get_inventory(
     # 否則像 INV-A002（排在第 111 名）這種會因為先被 limit 截斷而永遠搜不到。
     # 因此：只要有任一過濾條件，就抓 MAX_FETCH 筆；沒有過濾條件才用呼叫端指定的 limit。
     MAX_FETCH = 500
-    needs_full_scan = bool(search or category or low_stock)
+    needs_full_scan = bool(search or category or category_id or low_stock)
     fetch_limit = MAX_FETCH if needs_full_scan else limit
 
     try:
@@ -48,6 +106,8 @@ def get_inventory(
     # client-side過濾
     if category:
         rows = [r for r in rows if r.get("category") == category]
+    if category_id:
+        rows = [r for r in rows if str(r.get("category_id") or "") == str(category_id)]
     if search:
         q = search.lower()
         rows = [r for r in rows
@@ -59,6 +119,7 @@ def get_inventory(
     # 過濾完才套用 skip / limit（沒有過濾條件時本來就是全部，直接切）
     rows = rows[skip:skip + limit]
 
+    rows = _attach_category_names(rows)
     return [_enrich(r) for r in rows]
 
 
