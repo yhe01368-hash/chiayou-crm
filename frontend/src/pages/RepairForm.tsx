@@ -37,8 +37,10 @@ export default function RepairForm() {
   });
 
   // 零件狀態
+  // ⚠ partSearch 必須是「陣列」，每列一個搜尋字串（多列零件時索引要對齊）。
+  //   舊版宣告成 useState('') 卻當陣列用，spread 會炸。
   const [partsUsed, setPartsUsed] = useState<{ product_id: string; quantity: number }[]>([]);
-  const [partSearch, setPartSearch] = useState('');
+  const [partSearch, setPartSearch] = useState<string[]>([]);
   const [showPartDropdown, setShowPartDropdown] = useState<number | null>(null);
 
   // 編輯器是否已初始化過
@@ -149,6 +151,9 @@ export default function RepairForm() {
       // 初始化使用零件
       if (editData.parts_used) {
         setPartsUsed(editData.parts_used);
+        // ⚠ partSearch 也要同步初始化，否則編輯舊維修單時每列搜尋框都是空的
+        //   （索引對不上，下拉也找不到對應的關鍵字）
+        setPartSearch(editData.parts_used.map(() => ''));
       }
     }
   }, [editData, customers, problemEditor, repairDetailEditor]);

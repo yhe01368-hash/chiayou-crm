@@ -72,6 +72,32 @@ def _attach_category_names(rows: list[dict]) -> list[dict]:
     return rows
 
 
+def _expand_category_ids(category_id: str) -> set:
+    """
+    把「主項目 id」展開成「主項目自己 + 它底下的所有子項目 id」集合。
+
+    為什麼需要這個？
+    商品的 category_id 存的永遠是「子項目」（或直接是主項目，例如
+    「軟體 / 軟體」這種主項目本身就是子項目的情況），絕不會是主項目本身。
+    所以篩選主項目時，只比對 category_id == 主項目 id 會回傳 0 筆。
+
+    回傳的是 set，用 `in` 比對效率較好。
+    """
+    cid = str(category_id)
+    ids = {cid}
+    sb = get_client()
+    try:
+        children = sb.select(
+            "product_categories", select="id", filters={"parent_id": cid}
+        )
+        for c in (children or []):
+            ids.add(str(c["id"]))
+    except Exception:
+        # 撈不到子項目就退回「只比對自己」，不要讓整個列表掛掉
+        pass
+    return ids
+
+
 @router.get("", response_model=List[InventoryResponse])
 def get_inventory(
     category: Optional[str] = Query(None),
@@ -107,7 +133,12 @@ def get_inventory(
     if category:
         rows = [r for r in rows if r.get("category") == category]
     if category_id:
-        rows = [r for r in rows if str(r.get("category_id") or "") == str(category_id)]
+        # ⚠ 2026-12-12 修復：篩選「主項目」時查不到底下的子項目商品。
+        # 商品的 category_id 存的永遠是「子項目」(或直接是主項目)，
+        # 絕不會是主項目本身。所以只比對 category_id == 主項目 id 會回傳 0 筆。
+        # 正確做法：主項目 → 撈出它底下的所有子項目 id，一起比對。
+        target_ids = _expand_category_ids(category_id)
+        rows = [r for r in rows if str(r.get("category_id") or "") in target_ids]
     if search:
         q = search.lower()
         rows = [r for r in rows

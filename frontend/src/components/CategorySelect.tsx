@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { productCategoryApi } from '../services/api';
 import type { ProductCategoryNode } from '../types';
@@ -13,6 +13,13 @@ import { ChevronDown } from 'lucide-react';
  * - 沒選主項目時，子項目下拉是 disabled
  * - 換主項目會清掉已選的子項目（因為子項目屬於舊主項目）
  * - 都沒選時 category_id 為 null（未分類）
+ *
+ * ⚠ 實作重點（2026-12-12 修復「主項目選完，子項目無法選擇」）：
+ *   主/子項目都必須是「受控元件」(controlled)，value 直接綁 state。
+ *   舊版用 defaultValue + ref 手動同步 .value，結果：
+ *   使用者選主項目後，React state 沒變 → current.mainId 沒變 →
+ *   子項目下拉永遠保持 disabled，選不了。
+ *   現在改成完全受控，state 改變就會 re-render 解除 disabled。
  */
 
 interface Props {
@@ -29,8 +36,8 @@ export default function CategorySelect({ value, onChange, allowEmpty = true, err
     queryFn: () => productCategoryApi.getTree().then(res => res.data as ProductCategoryNode[]),
   });
 
-  // 從 value 反推出目前選的主項目
-  const current = useMemo(() => {
+  // 從 value 反推出目前選的主項目 / 子項目
+  const derived = useMemo(() => {
     for (const main of tree) {
       if (main.id === value) return { mainId: main.id, subId: '' as string };
       const hit = main.children.find(c => c.id === value);
@@ -39,35 +46,44 @@ export default function CategorySelect({ value, onChange, allowEmpty = true, err
     return { mainId: '', subId: '' };
   }, [tree, value]);
 
-  const mainRef = useRef<HTMLSelectElement>(null);
-  const subRef = useRef<HTMLSelectElement>(null);
+  // ⚠ 這裡是「內部選取狀態」，不是 props。
+  //   之前用 defaultValue + useRef 的寫法讓主項目選完不會觸發 re-render，
+  //   子項目下拉因此永遠 disabled。
+  const [mainId, setMainId] = useState('');
+  const [subId, setSubId] = useState('');
 
-  // 當外部 value 變動時同步下拉框顯示
+  // 外部 value 變動時（例如編輯模式載入舊資料）同步內部狀態。
+  // 用 derived 當 key，確保 tree 載入完成後也能正確反推。
   useEffect(() => {
-    if (mainRef.current) mainRef.current.value = current.mainId;
-    if (subRef.current) subRef.current.value = current.subId;
-  }, [current.mainId, current.subId]);
+    setMainId(derived.mainId);
+    setSubId(derived.subId);
+  }, [derived.mainId, derived.subId]);
 
-  const selectedMain = tree.find(m => m.id === current.mainId);
+  const selectedMain = tree.find(m => m.id === mainId);
+  const children = selectedMain?.children ?? [];
 
-  const handleMainChange = (mainId: string) => {
-    if (!mainId) {
+  const handleMainChange = (newMainId: string) => {
+    setMainId(newMainId);
+    if (!newMainId) {
+      setSubId('');
       onChange(null, null, null);
       return;
     }
-    const m = tree.find(x => x.id === mainId);
+    const m = tree.find(x => x.id === newMainId);
     // 換主項目 → 清掉子項目
+    setSubId('');
     onChange(null, m?.name ?? null, null);
   };
 
-  const handleSubChange = (subId: string) => {
-    if (!subId) {
+  const handleSubChange = (newSubId: string) => {
+    setSubId(newSubId);
+    if (!newSubId) {
       // 沒選子項目 → 只存主項目
-      onChange(current.mainId || null, selectedMain?.name ?? null, null);
+      onChange(mainId || null, selectedMain?.name ?? null, null);
       return;
     }
-    const sub = selectedMain?.children.find(c => c.id === subId);
-    onChange(subId, selectedMain?.name ?? null, sub?.name ?? null);
+    const sub = children.find(c => c.id === newSubId);
+    onChange(newSubId, selectedMain?.name ?? null, sub?.name ?? null);
   };
 
   return (
@@ -77,9 +93,8 @@ export default function CategorySelect({ value, onChange, allowEmpty = true, err
           <label className="block text-sm font-medium text-gray-700 mb-1">主項目</label>
           <div className="relative">
             <select
-              ref={mainRef}
               className="input pr-8"
-              defaultValue={current.mainId}
+              value={mainId}
               onChange={(e) => handleMainChange(e.target.value)}
               disabled={isLoading}
             >
@@ -96,16 +111,15 @@ export default function CategorySelect({ value, onChange, allowEmpty = true, err
           <label className="block text-sm font-medium text-gray-700 mb-1">子項目</label>
           <div className="relative">
             <select
-              ref={subRef}
               className="input pr-8"
-              defaultValue={current.subId}
+              value={subId}
               onChange={(e) => handleSubChange(e.target.value)}
-              disabled={isLoading || !current.mainId}
+              disabled={isLoading || !mainId}
             >
               <option value="">
-                {!current.mainId ? '（先選主項目）' : '（不分類）'}
+                {!mainId ? '（先選主項目）' : '（不分類）'}
               </option>
-              {selectedMain?.children.map(c => (
+              {children.map(c => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
