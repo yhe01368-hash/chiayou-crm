@@ -72,7 +72,10 @@ export default function CategorySelect({ value, onChange, allowEmpty = true, err
     const m = tree.find(x => x.id === newMainId);
     // 換主項目 → 清掉子項目
     setSubId('');
-    onChange(null, m?.name ?? null, null);
+    // ⚠ 2026-12-13 修正：這裡原本傳 null，會讓「只選主項目、沒選子項目」的
+    //   商品存成 category_id = NULL → 分類篩選時整批消失（INV-019 就是這樣來的）。
+    //   現在直接存主項目自己的 id（product_categories 允許主項目當分類）。
+    onChange(newMainId, m?.name ?? null, null);
   };
 
   const handleSubChange = (newSubId: string) => {

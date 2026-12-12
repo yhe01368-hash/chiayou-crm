@@ -29,6 +29,10 @@ export default function InventoryList() {
       category_id: categoryIdFilter,
       search: search || undefined,
       low_stock: showLowStock || undefined,
+      // ⚠ 2026-12-13：一定要帶 limit=500。
+      //  庫存有 137 筆，後端預設只回 100 筆 → 第 100 名以後的商品
+      //  （例如 INV-019）在列表裡永遠看不到，會讓人以為商品不存在。
+      limit: 500,
     }).then(res => res.data),
   });
 
