@@ -22,6 +22,9 @@ Bug fix 歷史（從 2026/04 那版帶過來的修法）：
 import os
 import json
 from typing import Optional, Any
+from uuid import UUID
+from decimal import Decimal
+from datetime import datetime, date
 import httpx
 
 
@@ -46,8 +49,33 @@ def _raise_db_error(stage: str, err: Exception):
     raise httpx.HTTPStatusError(
         message=msg,
         request=fake_request,
-        response=httpx.Response(500, request=fake_request),
+        response=httpx.Response(500, request=fake_request, text=msg),
     ) from err
+
+
+def _jsonable(value: Any) -> Any:
+    """
+    把 Pydantic model_dump() 出來的 payload 轉成 httpx json= 能序列化的型別。
+
+    ⚠ 2026-12-13 修掉的重要 bug：
+    Pydantic v2 的 `model_dump()` 預設是 python mode，UUID 欄位會保持 UUID 物件，
+    丟給 httpx 的 `json=` 會拋 `TypeError: Object of type UUID is not JSON serializable`。
+    症狀：POST/PUT 帶 category_id 或 customer_id 的欄位 → HTTP 502，錯誤訊息是空的。
+
+    修法：在 client 層統一轉換（insert / update / rpc 都經過這裡），
+    route 端不用各自處理。
+    """
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    return value
 
 
 class SupabaseClient:
@@ -166,6 +194,8 @@ class SupabaseClient:
             clean = {k: v for k, v in row.items() if v is not None}
             if not clean:
                 return row
+            # ⚠ UUID / Decimal 一定要在這裡轉字串/數字，否則 httpx json= 會炸
+            clean = _jsonable(clean)
 
             url = f"{self.base_url}/{table}"
             headers = dict(self.headers)
@@ -207,6 +237,8 @@ class SupabaseClient:
                     field, value = next(iter(filters.items()))
                     return self.select(table, filters={field: value}, single=True)
                 return None
+            # ⚠ UUID / Decimal 一定要在這裡轉字串/數字，否則 httpx json= 會炸
+            clean = _jsonable(clean)
 
             params_list = []
             for field, value in filters.items():
@@ -261,6 +293,7 @@ class SupabaseClient:
                 # JSONB 序列化：list/dict → JSON string（PG 會自動轉 jsonb）
                 bind = {}
                 for k, v in params.items():
+                    v = _jsonable(v)
                     if isinstance(v, (list, dict)):
                         bind[k] = json.dumps(v, ensure_ascii=False)
                     else:
